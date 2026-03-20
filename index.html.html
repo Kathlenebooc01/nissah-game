@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Nissah Game 🎋</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: 'Courier New', monospace; overflow: hidden; }
+
+  #ui {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    z-index: 10; display: flex; align-items: center; gap: 14px;
+    background: rgba(0,0,0,0.7); border: 2px solid #7ec850;
+    padding: 7px 18px; border-radius: 6px;
+    box-shadow: 0 0 12px rgba(126,200,80,0.3);
+  }
+  #ui .label { color: #aef87a; font-size: 12px; font-weight: bold; letter-spacing: 1px; }
+  #health-bar-bg { width: 150px; height: 15px; background: #222; border: 2px solid #555; border-radius: 2px; }
+  #health-bar { height: 100%; width: 100%; background: linear-gradient(90deg,#4f4,#8f8); border-radius: 1px; transition: width 0.15s; }
+  #hp-text { color: #fff; font-size: 12px; min-width: 48px; }
+  #score-text { color: #ffe44a; font-size: 13px; font-weight: bold; }
+  #kick-indicator {
+    font-size: 12px; color: #fff; padding: 2px 8px;
+    border-radius: 3px; background: rgba(255,100,0,0.3);
+    border: 1px solid #f84; transition: all 0.1s;
+    letter-spacing: 1px;
+  }
+  #kick-indicator.ready { background: rgba(255,150,0,0.5); border-color: #ffa; color: #ffd; }
+
+  canvas { display: block; image-rendering: pixelated; border: 3px solid #1a3a10; }
+
+  #overlay {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.88); z-index: 20;
+  }
+  .game-title {
+    font-size: 52px; font-weight: bold; letter-spacing: 6px;
+    color: #7ec850; text-shadow: 0 0 30px #7ec850, 0 0 60px #4a8a20;
+    margin-bottom: 4px;
+  }
+  .nissah-name {
+    font-size: 28px; color: #ffe44a; letter-spacing: 10px;
+    text-shadow: 0 0 15px #ffe44a; margin-bottom: 6px;
+  }
+  .sub { color: #88aa66; font-size: 14px; margin-bottom: 28px; }
+  .controls-box {
+    background: rgba(126,200,80,0.08); border: 1px solid #3a6a20;
+    border-radius: 6px; padding: 16px 28px; margin-bottom: 28px;
+    color: #ccc; font-size: 13px; line-height: 2.2; text-align: center;
+  }
+  .controls-box .kick-row { color: #ffa040; font-size: 14px; font-weight: bold; }
+  .start-btn {
+    background: linear-gradient(135deg, #4a9a20, #2a6a10);
+    color: #fff; border: 2px solid #7ec850; padding: 14px 48px;
+    font-size: 20px; font-family: 'Courier New', monospace;
+    cursor: pointer; border-radius: 5px; letter-spacing: 3px;
+    transition: all 0.2s; text-shadow: 0 1px 3px #000;
+    box-shadow: 0 0 20px rgba(126,200,80,0.3);
+  }
+  .start-btn:hover { background: linear-gradient(135deg,#6ac040,#4a8a20); transform: scale(1.06); box-shadow: 0 0 30px rgba(126,200,80,0.5); }
+  #gameover-title { color: #f44; font-size: 54px; text-shadow: 0 0 40px #f44; margin-bottom: 8px; letter-spacing: 4px; }
+  #final-score { color: #ffe44a; font-size: 24px; margin-bottom: 6px; }
+  #kills-count { color: #aef87a; font-size: 16px; margin-bottom: 28px; }
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <span class="label">❤️ HP</span>
+  <div id="health-bar-bg"><div id="health-bar"></div></div>
+  <span id="hp-text">50 / 50</span>
+  <span class="label" style="margin-left:8px">⭐ SCORE</span>
+  <span id="score-text">0</span>
+  <span class="label" style="margin-left:8px">🦵 KICK</span>
+  <span id="kick-indicator" class="ready">[Q] READY</span>
+</div>
+
+<canvas id="c"></canvas>
+
+<div id="overlay">
+  <div class="game-title">🎋 BAMBOO CLIMB</div>
+  <div class="nissah-name">NISSAH</div>
+  <div class="sub">— Bug Invasion Survival —</div>
+  <div class="controls-box">
+    ↑ / W &nbsp; Climb Up &nbsp;&nbsp;&nbsp;&nbsp; ↓ / S &nbsp; Climb Down<br>
+    ← / A &nbsp; Switch Left &nbsp;&nbsp; → / D &nbsp; Switch Right<br>
+    <span class="kick-row">🦵 Q — KICK the bugs away!</span><br>
+    <span style="color:#f88;font-size:12px">Bugs deal 5 damage on contact • Survive as long as possible</span>
+  </div>
+  <button class="start-btn" id="startBtn">▶ START GAME</button>
+</div>
+
+<script>
+const C = document.getElementById('c');
+const ctx = C.getContext('2d');
+const W = 800, H = 550;
+C.width = W; C.height = H;
+
+// ── PALETTE ──────────────────────────────────────────────────────
+const SKY='#0a0a2e', GND1='#3a8c2f', GND2='#2d6e24';
+const DIRT1='#8b4513', DIRT2='#6b3410';
+const BAMB1='#7ec850', BAMB2='#5da030', BAMB3='#3a7020';
+const CLOUD='#c8d8f0', CLOUD2='#e8eeff';
+
+// ── STATE ────────────────────────────────────────────────────────
+let state='menu', hp=50, score=0, frame=0, kills=0;
+let hitTimer=0, spawnTimer=0, spawnInterval=180, scoreTimer=0;
+
+// ── POLES ────────────────────────────────────────────────────────
+const POLE_COUNT=4, POLE_XS=[160,290,510,640];
+const POLE_TOP=80, POLE_BOT=460, POLE_W=22;
+
+// ── PLAYER ───────────────────────────────────────────────────────
+const player = {
+  poleIdx:1, y:POLE_BOT-60, x:POLE_XS[1],
+  climbSpeed:2.8, switching:false, flash:0,
+  animFrame:0, facing:1,
+  // kick state
+  kicking:false, kickFrame:0, kickDir:1,
+  kickCooldown:0, KICK_COOLDOWN:45,
+  kickDuration:18,
+};
+
+// ── BUGS ─────────────────────────────────────────────────────────
+let bugs=[], particles=[], dmgTexts=[], kickTexts=[];
+
+function spawnBug() {
+  const poleIdx = Math.floor(Math.random()*POLE_COUNT);
+  const fromTop = Math.random()<0.5;
+  bugs.push({
+    poleIdx, x:POLE_XS[poleIdx],
+    y: fromTop ? POLE_TOP+10 : POLE_BOT-10,
+    dir: fromTop ? 1 : -1,
+    speed: 0.8 + Math.random()*0.7 + Math.min(score/300,1.5),
+    animFrame:0, type:Math.floor(Math.random()*3),
+    dying:false, dyingFrame:0,
+    vx:0, vy:0 // for kick-fly
+  });
+}
+
+// ── CLOUDS ───────────────────────────────────────────────────────
+const clouds=[{x:60,y:60,w:90,s:.15},{x:300,y:40,w:70,s:.1},{x:580,y:70,w:100,s:.12},{x:700,y:45,w:80,s:.13}];
+
+// ── HELPERS ──────────────────────────────────────────────────────
+function px(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(Math.round(x),Math.round(y),w,h);}
+
+// ── BACKGROUND ───────────────────────────────────────────────────
+function drawBG(){
+  ctx.fillStyle=SKY; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='rgba(255,255,255,0.4)';
+  [[20,20],[100,35],[250,15],[400,28],[600,12],[750,30],[50,130],[350,80],[670,100]].forEach(([sx,sy])=>ctx.fillRect(sx,sy,2,2));
+  for(const cl of clouds){cl.x=(cl.x+cl.s)%(W+120)-10; drawCloud(cl.x,cl.y,cl.w);}
+  drawTree(40,390,70); drawTree(710,390,60);
+  for(let x=0;x<W;x+=8) px(x,460,8,20,(x/8)%2===0?GND1:GND2);
+  for(let y=480;y<H;y+=8) for(let x=0;x<W;x+=8) px(x,y,8,8,((x+y)/8)%2===0?DIRT1:DIRT2);
+  drawFlower(220,450); drawFlower(450,450);
+}
+function drawCloud(x,y,w){
+  const h=Math.floor(w*.4);
+  ctx.fillStyle=CLOUD; ctx.fillRect(x+w*.2,y,w*.6,h*.5); ctx.fillRect(x,y+h*.3,w,h*.7);
+  ctx.fillStyle=CLOUD2; ctx.fillRect(x+w*.25,y+2,w*.4,h*.3);
+}
+function drawTree(x,y,s){
+  px(x+s*.4,y-s*.3,s*.2,s*.6,'#5c3310'); px(x+s*.5,y-s*.6,s*.15,s*.4,'#5c3310');
+  ctx.fillStyle='#2d7a1e';
+  ctx.fillRect(x,y-s*.7,s,s*.5); ctx.fillRect(x+s*.1,y-s*1.1,s*.8,s*.5); ctx.fillRect(x+s*.2,y-s*1.4,s*.6,s*.4);
+  ctx.fillStyle='#3d9a2e';
+  ctx.fillRect(x+s*.05,y-s*.8,s*.4,s*.3); ctx.fillRect(x+s*.15,y-s*1.15,s*.35,s*.3);
+}
+function drawFlower(x,y){
+  px(x,y-20,3,20,'#2a6');
+  ctx.fillStyle='#ffd700';
+  ctx.fillRect(x-5,y-28,5,5); ctx.fillRect(x+3,y-28,5,5);
+  ctx.fillRect(x-1,y-32,5,5); ctx.fillRect(x-1,y-24,5,5);
+  px(x,y-28,5,5,'#ff8800');
+}
+
+// ── BAMBOO ───────────────────────────────────────────────────────
+function drawBamboo(bx){
+  const segH=40;
+  for(let y=POLE_TOP;y<POLE_BOT;y+=segH){
+    px(bx-POLE_W/2,y,POLE_W,segH-2,BAMB1);
+    px(bx-POLE_W/2+2,y+2,4,segH-6,'#aee870');
+    px(bx+POLE_W/2-4,y,4,segH-2,BAMB3);
+    px(bx-POLE_W/2-2,y+segH-4,POLE_W+4,5,BAMB2);
+    px(bx-POLE_W/2,y+segH-3,POLE_W,3,'#4a8a20');
+    ctx.fillStyle='#5aaa30'; ctx.beginPath();
+    if(Math.floor((y-POLE_TOP)/segH)%2===0) ctx.ellipse(bx+POLE_W/2+12,y+segH-8,14,5,-0.4,0,Math.PI*2);
+    else ctx.ellipse(bx-POLE_W/2-12,y+segH-8,14,5,0.4,0,Math.PI*2);
+    ctx.fill();
+  }
+  px(bx-POLE_W/2-1,POLE_TOP-6,POLE_W+2,8,BAMB2);
+}
+
+// ── DRAW PLAYER ──────────────────────────────────────────────────
+function drawPlayer(p){
+  const x=Math.round(p.x), y=Math.round(p.y);
+  const flash=p.flash>0&&Math.floor(p.flash/4)%2===0;
+  if(flash){ctx.save();ctx.globalAlpha=0.35;}
+
+  const bobY=p.kicking?0:Math.sin(p.animFrame*0.3)*2;
+  const armSwing=Math.sin(p.animFrame*0.3)*3;
+
+  // shadow
+  ctx.fillStyle='rgba(0,0,0,0.2)';
+  ctx.beginPath(); ctx.ellipse(x,y+38,14,5,0,0,Math.PI*2); ctx.fill();
+
+  // ── KICK ANIMATION ──
+  if(p.kicking){
+    const kp=p.kickFrame/p.kickDuration; // 0→1
+    const kickAngle=kp<0.5 ? kp*2 : 2-kp*2; // swing out then back
+    const legX=p.kickDir*40*kickAngle;
+    const legY=-20*kickAngle;
+
+    // hair
+    ctx.fillStyle='#1a0a00';
+    for(let i=0;i<5;i++) ctx.fillRect(x-15+i*3,y-40,3,3*(i+1));
+    ctx.fillRect(x-3,y-37,18,3);
+    // head
+    ctx.fillStyle='#d4956a'; ctx.fillRect(x-6,y-39,18,12);
+    ctx.fillStyle='#1a0a00'; ctx.fillRect(x-6,y-42,18,4);
+    // body
+    ctx.fillStyle='#7ab0e0'; ctx.fillRect(x-9,y-27,21,15);
+    ctx.fillStyle='#8ec4f0'; ctx.fillRect(x-6,y-27,12,15);
+    // shorts
+    ctx.fillStyle='#c8b090'; ctx.fillRect(x-8,y-13,18,9);
+    // arms (grabbing pole)
+    ctx.fillStyle='#d4956a';
+    ctx.fillRect(x-4,y-30+armSwing,5,9);
+    ctx.fillRect(x+8,y-28-armSwing,5,9);
+    // static leg
+    ctx.fillStyle='#d4956a'; ctx.fillRect(x-5,y-4,6,14);
+    ctx.fillStyle='#3a2010'; ctx.fillRect(x-6,y+9,7,4);
+    // KICK LEG — dynamic
+    ctx.fillStyle='#d4956a';
+    ctx.fillRect(x+3+legX*0.3,y-4+legY,6,14);
+    // shoe kicks out
+    ctx.fillStyle='#1a1a60'; // dark blue shoe for kick
+    ctx.fillRect(x+2+legX,y+4+legY,12,5);
+    // kick trail effect
+    if(kp>0.1&&kp<0.7){
+      ctx.globalAlpha=0.3*(1-kp);
+      ctx.fillStyle='#ffaa00';
+      ctx.fillRect(x+2+legX*0.5,y+4+legY*0.5,12,5);
+      ctx.globalAlpha=flash?0.35:1;
+    }
+  } else {
+    // ── NORMAL CLIMB POSE ──
+    ctx.fillStyle='#1a0a00';
+    for(let i=0;i<5;i++) ctx.fillRect(x-15+i*3,y-40+bobY,3,3*(i+1));
+    ctx.fillRect(x-3,y-37+bobY,18,3);
+    // head
+    ctx.fillStyle='#d4956a'; ctx.fillRect(x-6,y-39+bobY,18,12);
+    ctx.fillStyle='#1a0a00'; ctx.fillRect(x-6,y-42+bobY,18,4);
+    // body
+    ctx.fillStyle='#7ab0e0'; ctx.fillRect(x-9,y-27+bobY,21,15);
+    ctx.fillStyle='#8ec4f0'; ctx.fillRect(x-6,y-27+bobY,12,15);
+    // shorts
+    ctx.fillStyle='#c8b090'; ctx.fillRect(x-8,y-13+bobY,18,9);
+    // arms
+    ctx.fillStyle='#d4956a';
+    ctx.fillRect(x-4,y-30+bobY+armSwing,5,9);
+    ctx.fillRect(x+8,y-28+bobY-armSwing,5,9);
+    // legs
+    ctx.fillStyle='#d4956a';
+    ctx.fillRect(x-5,y-4+bobY,6,13);
+    ctx.fillRect(x+7,y-2+bobY,6,13);
+    ctx.fillStyle='#3a2010';
+    ctx.fillRect(x-6,y+8+bobY,7,4);
+    ctx.fillRect(x+6,y+10+bobY,7,4);
+  }
+
+  // kick cooldown ring above player
+  if(p.kickCooldown>0){
+    const pct=1-p.kickCooldown/p.KICK_COOLDOWN;
+    ctx.strokeStyle='rgba(255,160,0,0.6)';
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    ctx.arc(x,y-48,10,-Math.PI/2,-Math.PI/2+pct*Math.PI*2);
+    ctx.stroke();
+  }
+
+  if(flash) ctx.restore();
+}
+
+// ── KICK HITBOX VISUAL ───────────────────────────────────────────
+function drawKickEffect(){
+  if(!player.kicking) return;
+  const kp=player.kickFrame/player.kickDuration;
+  if(kp<0.1||kp>0.8) return;
+  const kickAngle=kp<0.5?kp*2:2-kp*2;
+  const legX=player.kickDir*40*kickAngle;
+  ctx.save();
+  ctx.globalAlpha=0.25*kickAngle;
+  ctx.fillStyle='#ffcc00';
+  ctx.beginPath();
+  ctx.ellipse(player.x+legX,player.y+6,22,12,0,0,Math.PI*2);
+  ctx.fill();
+  // "KICK!" text flash
+  if(kp>0.15&&kp<0.45){
+    ctx.globalAlpha=0.9;
+    ctx.fillStyle='#fff';
+    ctx.font='bold 15px Courier New';
+    ctx.fillText('KICK!',player.x+legX-18,player.y-8);
+  }
+  ctx.restore();
+}
+
+// ── BUGS ─────────────────────────────────────────────────────────
+const BUG_COLS=[
+  {body:'#e02020',spots:'#1a0a0a',legs:'#880000'},
+  {body:'#20a020',spots:'#003300',legs:'#004400'},
+  {body:'#ff8800',spots:'#883300',legs:'#552200'}
+];
+
+function drawBug(b){
+  const x=Math.round(b.x), y=Math.round(b.y);
+  const col=BUG_COLS[b.type];
+  const legWave=Math.sin(b.animFrame*0.5)*3;
+
+  if(b.dying){
+    ctx.save();
+    ctx.globalAlpha=1-b.dyingFrame/20;
+    ctx.translate(x,y);
+    ctx.rotate(b.dyingFrame*0.3*b.vx>0?1:-1);
+  }
+
+  ctx.fillStyle=col.legs;
+  for(let i=-1;i<=1;i++){ctx.fillRect(x-10,y+i*4,6,2);ctx.fillRect(x+5,y+i*4+legWave,6,2);}
+  ctx.fillStyle=col.body;
+  ctx.beginPath(); ctx.ellipse(x,y,9,6,b.dir>0?0.4:-0.4,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle=col.spots; ctx.fillRect(x-4,y-2,3,3); ctx.fillRect(x+2,y-2,3,3);
+  ctx.fillStyle=col.legs;
+  ctx.beginPath(); ctx.ellipse(x+(b.dir>0?9:-9),y,5,4,0,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle=col.legs; ctx.lineWidth=1;
+  const hx=x+(b.dir>0?12:-12);
+  ctx.beginPath(); ctx.moveTo(hx,y-3); ctx.lineTo(hx+(b.dir>0?5:-5),y-10); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(hx,y-3); ctx.lineTo(hx+(b.dir>0?8:-8),y-6); ctx.stroke();
+
+  // "X" eyes when dying
+  if(b.dying){
+    ctx.fillStyle='#fff'; ctx.font='bold 10px monospace';
+    ctx.fillText('x',x+(b.dir>0?7:-12),y+3);
+    ctx.restore();
+  }
+}
+
+// ── PARTICLES ────────────────────────────────────────────────────
+function spawnParticles(x,y,cols=['#f44','#f84','#ff0']){
+  for(let i=0;i<10;i++){
+    const a=Math.random()*Math.PI*2, s=1+Math.random()*3;
+    particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-2,life:30,maxLife:30,col:cols[Math.floor(Math.random()*cols.length)]});
+  }
+}
+function spawnKickParticles(x,y,dir){
+  for(let i=0;i<14;i++){
+    const a=(Math.random()-0.5)*Math.PI*0.8+(dir>0?0:Math.PI);
+    const s=2+Math.random()*5;
+    particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1,life:25,maxLife:25,col:['#ffcc00','#ff8800','#fff','#ffee88'][Math.floor(Math.random()*4)]});
+  }
+}
+function updateParticles(){
+  particles=particles.filter(p=>p.life>0);
+  for(const p of particles){
+    p.x+=p.vx; p.y+=p.vy; p.vy+=0.15; p.life--;
+    ctx.globalAlpha=p.life/p.maxLife;
+    ctx.fillStyle=p.col;
+    ctx.fillRect(p.x-2,p.y-2,4,4);
+    ctx.globalAlpha=1;
+  }
+}
+function updateDmgTexts(){
+  dmgTexts=dmgTexts.filter(d=>d.life>0);
+  for(const d of dmgTexts){
+    d.y+=d.vy; d.vy*=0.95; d.life--;
+    ctx.globalAlpha=d.life/d.maxLife;
+    ctx.fillStyle=d.col||'#f44';
+    ctx.font=`bold ${d.size||16}px Courier New`;
+    ctx.fillText(d.text,d.x,d.y);
+    ctx.globalAlpha=1;
+  }
+}
+
+// ── INPUT ────────────────────────────────────────────────────────
+const keys={};
+document.addEventListener('keydown',e=>{
+  if(!keys[e.key]&&e.key==='q'||e.key==='Q') tryKick();
+  keys[e.key]=true;
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+});
+document.addEventListener('keyup',e=>{keys[e.key]=false;});
+
+function isUp(){return keys['ArrowUp']||keys['w']||keys['W'];}
+function isDown(){return keys['ArrowDown']||keys['s']||keys['S'];}
+function isLeft(){return keys['ArrowLeft']||keys['a']||keys['A'];}
+function isRight(){return keys['ArrowRight']||keys['d']||keys['D'];}
+
+let switchCooldown=0;
+
+// ── KICK LOGIC ───────────────────────────────────────────────────
+function tryKick(){
+  if(state!=='play') return;
+  if(player.kickCooldown>0) return;
+  if(player.kicking) return;
+  player.kicking=true;
+  player.kickFrame=0;
+  player.kickCooldown=player.KICK_COOLDOWN;
+
+  // determine kick direction: toward nearest bug on same pole, else face direction
+  let nearestDist=999, nearestDir=1;
+  for(const b of bugs){
+    if(b.poleIdx===player.poleIdx&&!b.dying){
+      const d=b.y-player.y;
+      if(Math.abs(d)<Math.abs(nearestDist)){nearestDist=d;nearestDir=d>=0?1:-1;}
+    }
+  }
+  player.kickDir=nearestDir;
+
+  // check bugs in kick range after short delay (frame 6-14)
+  // handled in update loop
+}
+
+function doKickHits(){
+  if(!player.kicking) return;
+  const kp=player.kickFrame/player.kickDuration;
+  if(kp<0.15||kp>0.75) return;
+  const kickAngle=kp<0.5?kp*2:2-kp*2;
+  const legX=player.kickDir*40*kickAngle;
+  const kickX=player.x+legX;
+  const kickY=player.y+6;
+
+  bugs=bugs.filter(b=>{
+    if(b.dying) return true;
+    if(b.poleIdx!==player.poleIdx) return true;
+    const dist=Math.sqrt((b.x-kickX)**2+(b.y-kickY)**2);
+    if(dist<34){
+      // BUG HIT BY KICK
+      b.dying=true;
+      b.dyingFrame=0;
+      b.vx=player.kickDir*6+(Math.random()-0.5)*3;
+      b.vy=-4-Math.random()*3;
+      spawnKickParticles(b.x,b.y,player.kickDir);
+      dmgTexts.push({text:'+10',x:b.x,y:b.y-10,vy:-2.5,life:50,maxLife:50,col:'#ffe44a',size:18});
+      dmgTexts.push({text:'💥',x:b.x-12,y:b.y-5,vy:-1,life:30,maxLife:30,col:'#fff',size:20});
+      score+=10; kills++;
+      updateUI();
+    }
+    return true; // keep for dying animation
+  });
+}
+
+// ── UPDATE ───────────────────────────────────────────────────────
+function update(){
+  if(state!=='play') return;
+  frame++; scoreTimer++;
+  if(scoreTimer%60===0) score++;
+
+  // spawn
+  spawnTimer++;
+  if(spawnTimer>=spawnInterval){
+    spawnTimer=0; spawnBug();
+    if(spawnInterval>80) spawnInterval-=2;
+  }
+
+  // player climb
+  if(!player.switching){
+    if(isUp()){player.y-=player.climbSpeed;player.animFrame++;player.facing=-1;}
+    else if(isDown()){player.y+=player.climbSpeed;player.animFrame++;player.facing=1;}
+    player.y=Math.max(POLE_TOP+30,Math.min(POLE_BOT-10,player.y));
+
+    if(switchCooldown>0) switchCooldown--;
+    if(switchCooldown===0&&!player.kicking){
+      if(isLeft()&&player.poleIdx>0){player.poleIdx--;player.switching=true;switchCooldown=20;}
+      else if(isRight()&&player.poleIdx<POLE_COUNT-1){player.poleIdx++;player.switching=true;switchCooldown=20;}
+    }
+  } else {
+    const tx=POLE_XS[player.poleIdx];
+    player.x+=(tx-player.x)*0.22;
+    if(Math.abs(player.x-tx)<1){player.x=tx;player.switching=false;}
+  }
+
+  // kick animation
+  if(player.kicking){
+    player.kickFrame++;
+    doKickHits();
+    if(player.kickFrame>=player.kickDuration) player.kicking=false;
+  }
+  if(player.kickCooldown>0) player.kickCooldown--;
+
+  // update kick indicator UI
+  const kickEl=document.getElementById('kick-indicator');
+  if(player.kickCooldown===0){
+    kickEl.textContent='[Q] READY'; kickEl.className='kick-indicator ready';
+  } else {
+    const pct=Math.ceil(((player.KICK_COOLDOWN-player.kickCooldown)/player.KICK_COOLDOWN)*100);
+    kickEl.textContent=`[Q] ${pct}%`; kickEl.className='kick-indicator';
+  }
+
+  // bug update
+  bugs=bugs.filter(b=>{
+    if(b.dying){
+      b.x+=b.vx; b.y+=b.vy; b.vy+=0.4; b.dyingFrame++;
+      return b.dyingFrame<20;
+    }
+    b.y+=b.dir*b.speed; b.animFrame++;
+    if(b.y<POLE_TOP+10){b.y=POLE_TOP+10;b.dir=1;}
+    if(b.y>POLE_BOT-10){b.y=POLE_BOT-10;b.dir=-1;}
+    return true;
+  });
+
+  // player-bug collision (damage)
+  if(hitTimer>0){hitTimer--;player.flash--;}
+  if(hitTimer===0){
+    for(const b of bugs){
+      if(b.dying||b.poleIdx!==player.poleIdx) continue;
+      if(Math.abs(b.y-player.y)<28){
+        hp-=5; hitTimer=60; player.flash=60;
+        spawnParticles(player.x,player.y-20);
+        dmgTexts.push({text:'-5',x:player.x+20,y:player.y-30,vy:-2,life:50,maxLife:50,col:'#f44',size:16});
+        updateUI();
+        if(hp<=0){hp=0;state='gameover';showGameOver();}
+        break;
+      }
+    }
+  }
+}
+
+// ── DRAW ─────────────────────────────────────────────────────────
+function draw(){
+  drawBG();
+  for(const bx of POLE_XS) drawBamboo(bx);
+
+  // pole highlight
+  ctx.fillStyle='rgba(255,255,100,0.1)';
+  ctx.fillRect(POLE_XS[player.poleIdx]-18,POLE_TOP,36,POLE_BOT-POLE_TOP);
+
+  for(const b of bugs) drawBug(b);
+  drawPlayer(player);
+  drawKickEffect();
+
+  updateParticles();
+  updateDmgTexts();
+}
+
+// ── UI ───────────────────────────────────────────────────────────
+function updateUI(){
+  const pct=(hp/50)*100;
+  document.getElementById('health-bar').style.width=pct+'%';
+  document.getElementById('health-bar').style.background=
+    pct>50?'linear-gradient(90deg,#4f4,#8f8)':
+    pct>25?'linear-gradient(90deg,#f84,#ffa)':
+           'linear-gradient(90deg,#f44,#f88)';
+  document.getElementById('hp-text').textContent=`${hp} / 50`;
+  document.getElementById('score-text').textContent=score;
+}
+
+// ── LOOP ─────────────────────────────────────────────────────────
+function loop(){
+  update(); draw();
+  requestAnimationFrame(loop);
+}
+
+// ── START / GAMEOVER ─────────────────────────────────────────────
+function startGame(){
+  hp=50;score=0;frame=0;kills=0;
+  hitTimer=0;spawnTimer=0;spawnInterval=180;scoreTimer=0;
+  bugs=[];particles=[];dmgTexts=[];
+  player.poleIdx=1;player.x=POLE_XS[1];player.y=POLE_BOT-60;
+  player.switching=false;player.flash=0;
+  player.kicking=false;player.kickFrame=0;player.kickCooldown=0;
+  switchCooldown=0;
+  updateUI();
+  state='play';
+  document.getElementById('overlay').style.display='none';
+}
+
+function showGameOver(){
+  const ov=document.getElementById('overlay');
+  ov.innerHTML=`
+    <div id="gameover-title">💀 GAME OVER</div>
+    <div class="nissah-name" style="margin-bottom:10px">NISSAH</div>
+    <div id="final-score">Score: ${score}</div>
+    <div id="kills-count">🦵 Bugs Kicked: ${kills}</div>
+    <button class="start-btn" id="startBtn">▶ PLAY AGAIN</button>
+  `;
+  ov.style.display='flex';
+  document.getElementById('startBtn').addEventListener('click',startGame);
+}
+
+document.getElementById('startBtn').addEventListener('click',startGame);
+loop();
+</script>
+</body>
+</html>
